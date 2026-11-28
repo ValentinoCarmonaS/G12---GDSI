@@ -34,6 +34,6 @@ USER easyeat
 # Exponer el puerto por defecto documentado
 EXPOSE 8080
 
-# Gobernanza estricta de memoria JVM para cgroups (límite de 512 MB de Render)
-ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]
+# Gobernanza integral de memoria JVM por defecto para entornos de 512 MB (Spec 029)
+ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:+ExitOnOutOfMemoryError", "-XX:+UseSerialGC", "-Xms64m", "-Xmx176m", "-XX:MaxMetaspaceSize=112m", "-XX:ReservedCodeCacheSize=32m", "-XX:MaxDirectMemorySize=32m", "-Xss256k", "-XX:TieredStopAtLevel=1", "-XX:MinHeapFreeRatio=20", "-XX:MaxHeapFreeRatio=40", "-jar", "/app/app.jar"]
 
