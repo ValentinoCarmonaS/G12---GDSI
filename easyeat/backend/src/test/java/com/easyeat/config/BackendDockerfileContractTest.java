@@ -41,6 +41,12 @@ class BackendDockerfileContractTest {
         assertThat(hasPackageCommand)
                 .withFailMessage("Dockerfile debe compilar con mvn package omitiendo tests (-DskipTests)")
                 .isTrue();
+
+        boolean extractsWithJarModeTools = lines.stream().anyMatch(line ->
+                line.contains("-Djarmode=tools") && line.contains("extract"));
+        assertThat(extractsWithJarModeTools)
+                .withFailMessage("Dockerfile debe extraer el artefacto en fase de build con -Djarmode=tools ... extract (FR-004, D-04)")
+                .isTrue();
     }
 
     @Test
@@ -65,6 +71,12 @@ class BackendDockerfileContractTest {
                 line.matches("(?i)^USER\\s+easyeat"));
         assertThat(switchesUser)
                 .withFailMessage("Dockerfile debe conmutar la identidad de ejecución a 'USER easyeat'")
+                .isTrue();
+
+        boolean copiesLibDirectory = lines.stream().anyMatch(line ->
+                line.contains("COPY") && line.contains("/app/lib/"));
+        assertThat(copiesLibDirectory)
+                .withFailMessage("Dockerfile debe copiar por separado las dependencias extraídas a /app/lib/ (FR-004, D-04)")
                 .isTrue();
 
         boolean copiesJar = lines.stream().anyMatch(line ->
