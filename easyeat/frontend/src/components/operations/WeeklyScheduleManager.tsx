@@ -49,6 +49,16 @@ const buildDrafts = (schedules: OperatingSchedule[]): Record<DayOfWeek, DayDraft
 const isConflict = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && (error as { response?: { status?: number } }).response?.status === 409;
 
+const extractBackendDetail = (error: unknown): string | null => {
+  if (typeof error === 'object' && error !== null) {
+    const detail = (error as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
+    if (typeof detail === 'string' && detail.trim().length > 0) {
+      return detail.trim();
+    }
+  }
+  return null;
+};
+
 export const WeeklyScheduleManager: React.FC<WeeklyScheduleManagerProps> = ({ schedules, onSave, onReload }) => {
   const initial = useMemo(() => buildDrafts(schedules), [schedules]);
   const [drafts, setDrafts] = useState<Record<DayOfWeek, DayDraft>>(initial);
@@ -86,6 +96,12 @@ export const WeeklyScheduleManager: React.FC<WeeklyScheduleManagerProps> = ({ sc
       return;
     }
 
+    const exceedsMaxClosing = changedDays.find(({ day }) => !drafts[day].isClosed && drafts[day].closing > '23:45');
+    if (exceedsMaxClosing) {
+      setError(`La hora de cierre de ${exceedsMaxClosing.label} no puede superar las 23:45.`);
+      return;
+    }
+
     const changes: UpdateScheduleRequest[] = changedDays.map(({ day }) => {
       const draft = drafts[day];
       const configured = schedules.find((schedule) => schedule.dayOfWeek === day);
@@ -107,7 +123,7 @@ export const WeeklyScheduleManager: React.FC<WeeklyScheduleManagerProps> = ({ sc
         setError(CONFLICT_MESSAGE);
         setConflict(true);
       } else {
-        setError(GENERIC_ERROR_MESSAGE);
+        setError(extractBackendDetail(failure) ?? GENERIC_ERROR_MESSAGE);
       }
     } finally {
       setIsSaving(false);

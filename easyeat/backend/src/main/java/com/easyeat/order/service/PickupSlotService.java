@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -125,16 +126,19 @@ public class PickupSlotService {
 
         List<TimeSlotAvailability> slots = new ArrayList<>();
 
-        if (isOperatingDay && openingTime != null && closingTime != null) {
+        if (isOperatingDay && openingTime != null && closingTime != null && openingTime.isBefore(closingTime)) {
             Map<LocalTime, Long> bookedBySlot = loadBookedCountsBySlot(establishmentId, date, nowInstant);
 
             LocalTime currentSlotStart = openingTime;
 
-            // Lead-time cutoff threshold for today
-            LocalTime leadTimeCutoff = nowTime.plusMinutes(leadTimeMinutes);
+            // Lead-time cutoff threshold evaluated as LocalDateTime to prevent midnight wrap-around
+            LocalDateTime leadTimeCutoff = LocalDateTime.of(today, nowTime).plusMinutes(leadTimeMinutes);
 
-            while (!currentSlotStart.plusMinutes(15).isAfter(closingTime)) {
+            while (currentSlotStart.isBefore(closingTime)) {
                 LocalTime currentSlotEnd = currentSlotStart.plusMinutes(15);
+                if (!currentSlotEnd.isAfter(currentSlotStart) || currentSlotEnd.isAfter(closingTime)) {
+                    break;
+                }
 
                 long bookedCount = bookedBySlot.getOrDefault(currentSlotStart, 0L);
 
@@ -145,7 +149,7 @@ public class PickupSlotService {
 
                 // Lead-time buffer or past verification
                 if (date.isEqual(today)) {
-                    if (currentSlotStart.isBefore(leadTimeCutoff)) {
+                    if (LocalDateTime.of(date, currentSlotStart).isBefore(leadTimeCutoff)) {
                         isSelectable = false;
                         status = "EXPIRED_OR_LEAD_TIME";
                     }

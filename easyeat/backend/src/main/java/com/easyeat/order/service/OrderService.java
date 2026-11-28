@@ -245,8 +245,8 @@ public class OrderService {
 
             // Lead-time validation for today's reservations (FR-009, FR-036)
             if (pickupDate.isEqual(today)) {
-                LocalTime minAllowed = nowTime.plusMinutes(leadTime);
-                if (timeSlotStart.isBefore(minAllowed)) {
+                java.time.LocalDateTime minAllowed = java.time.LocalDateTime.of(today, nowTime).plusMinutes(leadTime);
+                if (java.time.LocalDateTime.of(pickupDate, timeSlotStart).isBefore(minAllowed)) {
                     throw new LeadTimeViolationException("La franja seleccionada debe contar con al menos " + leadTime + " minutos de anticipación respecto de la hora actual.");
                 }
             }

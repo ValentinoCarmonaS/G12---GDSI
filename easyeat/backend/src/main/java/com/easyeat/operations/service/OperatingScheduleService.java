@@ -70,8 +70,13 @@ public class OperatingScheduleService {
 
         List<EstablishmentOperatingSchedule> toSave = new ArrayList<>();
         for (ScheduleChange change : changes) {
-            if (!change.closed() && !change.openingTime().isBefore(change.closingTime())) {
-                throw new InvalidScheduleException(change.openingTime(), change.closingTime());
+            if (!change.closed()) {
+                if (!change.openingTime().isBefore(change.closingTime())) {
+                    throw new InvalidScheduleException(change.openingTime(), change.closingTime());
+                }
+                if (change.closingTime().isAfter(InvalidScheduleException.MAX_CLOSING_TIME)) {
+                    throw InvalidScheduleException.closingAfterMaxAllowed(change.closingTime());
+                }
             }
             Optional<EstablishmentOperatingSchedule> existing =
                     scheduleRepository.findByEstablishmentIdAndDayOfWeek(establishmentId, change.dayOfWeek());

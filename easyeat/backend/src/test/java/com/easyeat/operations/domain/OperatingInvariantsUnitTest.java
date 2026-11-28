@@ -202,6 +202,29 @@ class OperatingInvariantsUnitTest {
         }
 
         @Test
+        @DisplayName("INV-7: closing at 23:45 is allowed, but closing after 23:45 (e.g. 23:50 or 23:59) is rejected")
+        void shouldAllowClosingAt2345AndRejectClosingAfter2345() {
+            var repository = mock(OperatingScheduleRepository.class);
+            when(repository.findByEstablishmentIdAndDayOfWeek(eq(ESTABLISHMENT), any())).thenReturn(Optional.empty());
+            when(repository.saveAllAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+            var service = new OperatingScheduleService(repository, existingEstablishments());
+
+            var valid2345 = new ScheduleChange(DayOfWeek.MONDAY, LocalTime.of(8, 0), LocalTime.of(23, 45), false, null);
+            assertThat(service.saveWeek(ESTABLISHMENT, List.of(valid2345))).singleElement()
+                    .satisfies(saved -> assertThat(saved.getClosingTime()).isEqualTo(LocalTime.of(23, 45)));
+
+            var invalid2350 = new ScheduleChange(DayOfWeek.MONDAY, LocalTime.of(8, 0), LocalTime.of(23, 50), false, null);
+            var invalid2359 = new ScheduleChange(DayOfWeek.MONDAY, LocalTime.of(8, 0), LocalTime.of(23, 59), false, null);
+
+            assertThatThrownBy(() -> service.saveWeek(ESTABLISHMENT, List.of(invalid2350)))
+                    .isInstanceOf(InvalidScheduleException.class)
+                    .hasMessageContaining("23:45");
+            assertThatThrownBy(() -> service.saveWeek(ESTABLISHMENT, List.of(invalid2359)))
+                    .isInstanceOf(InvalidScheduleException.class)
+                    .hasMessageContaining("23:45");
+        }
+
+        @Test
         @DisplayName("INV-7: a closed day keeps no meaningful times and is not validated")
         void shouldNotValidateTimesOfAClosedDay() {
             var repository = mock(OperatingScheduleRepository.class);

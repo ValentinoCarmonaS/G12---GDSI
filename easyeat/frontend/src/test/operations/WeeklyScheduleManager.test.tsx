@@ -68,6 +68,22 @@ describe('WeeklyScheduleManager (ADM-2.2.1, INV-7, EC-008, EC-012)', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  it('allows closing at 23:45 but blocks submit when closing exceeds 23:45', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<WeeklyScheduleManager schedules={[monday]} onSave={onSave} />);
+
+    fireEvent.change(screen.getByLabelText('Cierre Lunes'), { target: { value: '23:50' } });
+    await userEvent.click(screen.getByRole('button', { name: /guardar/i }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('La hora de cierre de Lunes no puede superar las 23:45.');
+    expect(onSave).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Cierre Lunes'), { target: { value: '23:45' } });
+    await userEvent.click(screen.getByRole('button', { name: /guardar/i }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  });
+
   it('does not submit when nothing changed', async () => {
     const onSave = vi.fn();
     render(<WeeklyScheduleManager schedules={[monday]} onSave={onSave} />);

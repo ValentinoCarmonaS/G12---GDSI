@@ -115,6 +115,46 @@ class PickupSlotServiceTest {
                 assertThat(Duration.between(slots.get(i).getStartTime(), slots.get(i).getEndTime()).toMinutes()).isEqualTo(15);
             }
         }
+
+        @Test
+        @DisplayName("Should terminate cleanly without midnight wrap-around infinite loop when closingTime is 23:45 or 23:59")
+        void shouldTerminateCleanlyWhenClosingTimeIs2345Or2359() {
+            when(establishmentRepository.findById(establishmentId)).thenReturn(Optional.of(establishment));
+
+            LocalDate tuesday = LocalDate.of(2026, 11, 3);
+            com.easyeat.operations.domain.EstablishmentOperatingSchedule sched2345 =
+                    new com.easyeat.operations.domain.EstablishmentOperatingSchedule(
+                            establishmentId, DayOfWeek.TUESDAY, LocalTime.of(8, 0), LocalTime.of(23, 45), false
+                    );
+            when(operatingScheduleRepository.findByEstablishmentIdAndDayOfWeek(establishmentId, DayOfWeek.TUESDAY))
+                    .thenReturn(Optional.of(sched2345));
+
+            PickupSlotCatalogResponse response2345 = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                    Duration.ofSeconds(2),
+                    () -> pickupSlotService.getPickupSlots(establishmentId, tuesday)
+            );
+
+            // 08:00 to 23:45 = 15h 45m = 63 slots of 15 min (last slot 23:30 -> 23:45)
+            assertThat(response2345.getSlots()).hasSize(63);
+            assertThat(response2345.getSlots().get(0).getStartTime()).isEqualTo(LocalTime.of(8, 0));
+            assertThat(response2345.getSlots().get(62).getStartTime()).isEqualTo(LocalTime.of(23, 30));
+            assertThat(response2345.getSlots().get(62).getEndTime()).isEqualTo(LocalTime.of(23, 45));
+
+            // Even if DB contains legacy 23:59 closing time, loop must stop at 23:30->23:45 without wrapping to 00:00
+            com.easyeat.operations.domain.EstablishmentOperatingSchedule sched2359 =
+                    new com.easyeat.operations.domain.EstablishmentOperatingSchedule(
+                            establishmentId, DayOfWeek.TUESDAY, LocalTime.of(8, 0), LocalTime.of(23, 59), false
+                    );
+            when(operatingScheduleRepository.findByEstablishmentIdAndDayOfWeek(establishmentId, DayOfWeek.TUESDAY))
+                    .thenReturn(Optional.of(sched2359));
+
+            PickupSlotCatalogResponse response2359 = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                    Duration.ofSeconds(2),
+                    () -> pickupSlotService.getPickupSlots(establishmentId, tuesday)
+            );
+            assertThat(response2359.getSlots()).hasSize(63);
+            assertThat(response2359.getSlots().get(62).getEndTime()).isEqualTo(LocalTime.of(23, 45));
+        }
     }
 
     @Nested
@@ -187,6 +227,26 @@ class PickupSlotServiceTest {
                 assertThat(slot.getStartTime()).isAfterOrEqualTo(LocalTime.of(12, 30));
                 assertThat(slot.isSelectable()).isTrue();
             }
+        }
+
+        @Test
+        @DisplayName("Should filter all today slots when current time + leadTime wraps past midnight (e.g. 23:35 + 30m)")
+        void shouldFilterAllTodaySlotsWhenLeadTimeCutoffWrapsPastMidnight() {
+            LocalDateTime lateNight = LocalDateTime.of(2026, 11, 2, 23, 35, 0);
+            Clock lateClock = Clock.fixed(lateNight.atZone(buenosAiresZone).toInstant(), buenosAiresZone);
+            PickupSlotService lateService = new PickupSlotService(
+                    establishmentRepository, orderRepository, lateClock, operatingScheduleRepository
+            );
+            establishment.setOpeningTime(LocalTime.of(8, 0));
+            establishment.setClosingTime(LocalTime.of(23, 45));
+            when(establishmentRepository.findById(establishmentId)).thenReturn(Optional.of(establishment));
+
+            PickupSlotCatalogResponse response = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                    Duration.ofSeconds(2),
+                    () -> lateService.getPickupSlots(establishmentId, LocalDate.of(2026, 11, 2))
+            );
+
+            assertThat(response.getSlots()).isEmpty();
         }
     }
 
