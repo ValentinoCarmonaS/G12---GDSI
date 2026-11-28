@@ -2,12 +2,16 @@ package com.easyeat.operations.cache;
 
 import com.easyeat.operations.domain.EstablishmentOperatingSchedule;
 import com.easyeat.operations.repository.OperatingScheduleRepository;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Scheduler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.lang.reflect.Field;
 
 import java.time.DayOfWeek;
 import java.time.LocalTime;
@@ -98,5 +102,34 @@ class OperatingScheduleCacheTest {
         cache.getWeekMap(estId);
 
         verify(repository, times(2)).findByEstablishmentId(estId);
+    }
+
+    @Test
+    @DisplayName("FR-006 / D-06: enables proactive TTL purge via Scheduler.systemScheduler()")
+    void shouldUseSystemSchedulerForProactiveTtlPurge() throws Exception {
+        Field cacheField = OperatingScheduleCache.class.getDeclaredField("cache");
+        cacheField.setAccessible(true);
+        Cache<?, ?> caffeineCache = (Cache<?, ?>) cacheField.get(cache);
+        assertThat(caffeineCache.policy().expireAfterWrite()).isPresent();
+
+        Field internalField = caffeineCache.getClass().getDeclaredField("cache");
+        internalField.setAccessible(true);
+        Object boundedLocalCache = internalField.get(caffeineCache);
+
+        Class<?> current = boundedLocalCache.getClass();
+        Object scheduler = null;
+        while (current != null) {
+            try {
+                Field f = current.getDeclaredField("scheduler");
+                f.setAccessible(true);
+                scheduler = f.get(boundedLocalCache);
+                break;
+            } catch (NoSuchFieldException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        assertThat(scheduler)
+                .as("OperatingScheduleCache debe usar Scheduler.systemScheduler()")
+                .isEqualTo(Scheduler.systemScheduler());
     }
 }

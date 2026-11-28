@@ -1,9 +1,13 @@
 package com.easyeat.catalog.cache;
 
 import com.easyeat.catalog.dto.RestaurantBrandingResponse;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Scheduler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Field;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -85,5 +89,34 @@ class BrandingCacheTest {
 
         assertThat(dinerLoads.get()).isEqualTo(2);
         assertThat(adminLoads.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("FR-006 / D-06: enables proactive TTL purge via Scheduler.systemScheduler()")
+    void shouldUseSystemSchedulerForProactiveTtlPurge() throws Exception {
+        Field cacheField = BrandingCache.class.getDeclaredField("cache");
+        cacheField.setAccessible(true);
+        Cache<?, ?> caffeineCache = (Cache<?, ?>) cacheField.get(brandingCache);
+        assertThat(caffeineCache.policy().expireAfterWrite()).isPresent();
+
+        Field internalField = caffeineCache.getClass().getDeclaredField("cache");
+        internalField.setAccessible(true);
+        Object boundedLocalCache = internalField.get(caffeineCache);
+
+        Class<?> current = boundedLocalCache.getClass();
+        Object scheduler = null;
+        while (current != null) {
+            try {
+                Field f = current.getDeclaredField("scheduler");
+                f.setAccessible(true);
+                scheduler = f.get(boundedLocalCache);
+                break;
+            } catch (NoSuchFieldException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        assertThat(scheduler)
+                .as("BrandingCache debe usar Scheduler.systemScheduler()")
+                .isEqualTo(Scheduler.systemScheduler());
     }
 }
