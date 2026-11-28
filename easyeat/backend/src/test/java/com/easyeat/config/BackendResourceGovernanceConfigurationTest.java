@@ -258,6 +258,53 @@ class BackendResourceGovernanceConfigurationTest {
         assertThat(rawBlankSessionSize).isEmpty();
     }
 
+    @Test
+    @DisplayName("FR-005 / FR-008 / D-05: application.yml debe configurar graceful shutdown, drenaje @Async y probes sin abrir métricas")
+    void lifecycleProbesAndGracefulShutdownShouldBeConfiguredAndOverridable() throws IOException {
+        Map<String, Object> server = getSection(applicationYaml, "server");
+        assertThat(server.get("shutdown")).hasToString("graceful");
+
+        Map<String, Object> spring = getSection(applicationYaml, "spring");
+        Map<String, Object> lifecycle = getSection(spring, "lifecycle");
+        assertThat(lifecycle.get("timeout-per-shutdown-phase")).hasToString("${SERVER_SHUTDOWN_TIMEOUT:20s}");
+
+        Map<String, Object> task = getSection(spring, "task");
+        Map<String, Object> execution = getSection(task, "execution");
+        Map<String, Object> shutdown = getSection(execution, "shutdown");
+        assertThat(shutdown.get("await-termination")).isEqualTo(Boolean.TRUE);
+        assertThat(shutdown.get("await-termination-period"))
+                .hasToString("${SPRING_TASK_EXECUTION_SHUTDOWN_AWAIT_TERMINATION_PERIOD:15s}");
+
+        Map<String, Object> management = getSection(applicationYaml, "management");
+        Map<String, Object> endpoints = getSection(management, "endpoints");
+        Map<String, Object> web = getSection(endpoints, "web");
+        Map<String, Object> exposure = getSection(web, "exposure");
+        assertThat(exposure.get("include")).hasToString("health");
+
+        Map<String, Object> endpoint = getSection(management, "endpoint");
+        Map<String, Object> health = getSection(endpoint, "health");
+        assertThat(health.get("show-details")).hasToString("when-authorized");
+
+        Map<String, Object> probes = getSection(health, "probes");
+        assertThat(probes.get("enabled")).isEqualTo(Boolean.TRUE);
+
+        StandardEnvironment defaultEnv = loadEnvironmentWithEnvOverrides(Map.of());
+        assertThat(defaultEnv.getProperty("server.shutdown")).isEqualTo("graceful");
+        assertThat(defaultEnv.getProperty("spring.lifecycle.timeout-per-shutdown-phase")).isEqualTo("20s");
+        assertThat(defaultEnv.getProperty("spring.task.execution.shutdown.await-termination", Boolean.class)).isTrue();
+        assertThat(defaultEnv.getProperty("spring.task.execution.shutdown.await-termination-period")).isEqualTo("15s");
+        assertThat(defaultEnv.getProperty("management.endpoint.health.probes.enabled", Boolean.class)).isTrue();
+
+        StandardEnvironment overrideEnv = loadEnvironmentWithEnvOverrides(Map.of(
+                "SERVER_SHUTDOWN_TIMEOUT", "30s",
+                "SPRING_TASK_EXECUTION_SHUTDOWN_AWAIT_TERMINATION_PERIOD", "25s"
+        ));
+        Binder binder = Binder.get(overrideEnv);
+        assertThat(binder.bind("spring.lifecycle.timeout-per-shutdown-phase", String.class).get()).isEqualTo("30s");
+        assertThat(binder.bind("spring.task.execution.shutdown.await-termination-period", String.class).get())
+                .isEqualTo("25s");
+    }
+
     private static StandardEnvironment loadEnvironmentWithEnvOverrides(Map<String, Object> envOverrides) throws IOException {
         StandardEnvironment environment = new StandardEnvironment();
         environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
