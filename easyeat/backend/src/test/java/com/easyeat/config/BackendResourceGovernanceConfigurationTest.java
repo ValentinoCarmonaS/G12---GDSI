@@ -1,8 +1,11 @@
 package com.easyeat.config;
 
+import com.easyeat.EasyEatApplication;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
@@ -303,6 +306,92 @@ class BackendResourceGovernanceConfigurationTest {
         assertThat(binder.bind("spring.lifecycle.timeout-per-shutdown-phase", String.class).get()).isEqualTo("30s");
         assertThat(binder.bind("spring.task.execution.shutdown.await-termination-period", String.class).get())
                 .isEqualTo("25s");
+    }
+
+    @Test
+    @DisplayName("FR-007 / SC-005 / D-07: EasyEatApplication debe excluir UserDetailsServiceAutoConfiguration para evitar InMemoryUserDetailsManager y passwords temporales")
+    void easyEatApplicationShouldExcludeUserDetailsServiceAutoConfiguration() {
+        SpringBootApplication annotation = EasyEatApplication.class.getAnnotation(SpringBootApplication.class);
+        assertThat(annotation).isNotNull();
+        assertThat(annotation.exclude())
+                .as("UserDetailsServiceAutoConfiguration debe estar excluida para suprimir contraseñas temporales en logs")
+                .contains(UserDetailsServiceAutoConfiguration.class);
+    }
+
+    @Test
+    @DisplayName("FR-007 / D-07: application.yml debe desactivar JMX, spring.application.admin, show-sql y format_sql, preservando format_sql=true en dev y local")
+    void productionHygienePropertiesShouldBeDisabledInProdAndPreservedInDevAndLocal() throws IOException {
+        Map<String, Object> spring = getSection(applicationYaml, "spring");
+        Map<String, Object> jmx = getSection(spring, "jmx");
+        assertThat(jmx.get("enabled")).isEqualTo(Boolean.FALSE);
+
+        Map<String, Object> application = getSection(spring, "application");
+        Map<String, Object> admin = getSection(application, "admin");
+        assertThat(admin.get("enabled")).isEqualTo(Boolean.FALSE);
+
+        Map<String, Object> jpa = getSection(spring, "jpa");
+        assertThat(jpa.get("show-sql")).isEqualTo(Boolean.FALSE);
+        Map<String, Object> jpaProps = getSection(jpa, "properties");
+        Map<String, Object> hibernate = getSection(jpaProps, "hibernate");
+        assertThat(hibernate.get("format_sql")).isEqualTo(Boolean.FALSE);
+
+        Map<String, Object> devYaml = loadYamlFile("/application-dev.yml");
+        Map<String, Object> devJpa = getSection(getSection(devYaml, "spring"), "jpa");
+        assertThat(getSection(getSection(devJpa, "properties"), "hibernate").get("format_sql"))
+                .isEqualTo(Boolean.TRUE);
+
+        Map<String, Object> localYaml = loadYamlFile("/application-local.yml");
+        Map<String, Object> localJpa = getSection(getSection(localYaml, "spring"), "jpa");
+        assertThat(getSection(getSection(localJpa, "properties"), "hibernate").get("format_sql"))
+                .isEqualTo(Boolean.TRUE);
+    }
+
+    @Test
+    @DisplayName("FR-006 / D-06 / Edge Case 2: application.yml debe parametrizar topes de rate-limiting y password-reset con default 10000 y override por env")
+    void rateLimitingAndPasswordResetMaxEntriesShouldBeConfigurableWithSafeDefaults() throws IOException {
+        Map<String, Object> app = getSection(applicationYaml, "app");
+        Map<String, Object> security = getSection(app, "security");
+        Map<String, Object> rateLimiting = getSection(security, "rate-limiting");
+        Map<String, Object> login = getSection(rateLimiting, "login");
+        assertThat(login.get("max-email-entries")).hasToString("${APP_SECURITY_RATE_LIMITING_LOGIN_MAX_EMAIL_ENTRIES:10000}");
+        assertThat(login.get("max-ip-entries")).hasToString("${APP_SECURITY_RATE_LIMITING_LOGIN_MAX_IP_ENTRIES:10000}");
+
+        Map<String, Object> passwordReset = getSection(security, "password-reset");
+        assertThat(passwordReset.get("cooldown-max-entries")).hasToString("${APP_SECURITY_PASSWORD_RESET_COOLDOWN_MAX_ENTRIES:10000}");
+
+        StandardEnvironment defaultEnv = loadEnvironmentWithEnvOverrides(Map.of());
+        assertThat(defaultEnv.getProperty("app.security.rate-limiting.login.max-email-entries")).isEqualTo("10000");
+        assertThat(defaultEnv.getProperty("app.security.rate-limiting.login.max-ip-entries")).isEqualTo("10000");
+        assertThat(defaultEnv.getProperty("app.security.password-reset.cooldown-max-entries")).isEqualTo("10000");
+
+        StandardEnvironment overrideEnv = loadEnvironmentWithEnvOverrides(Map.of(
+                "APP_SECURITY_RATE_LIMITING_LOGIN_MAX_EMAIL_ENTRIES", "25000",
+                "APP_SECURITY_RATE_LIMITING_LOGIN_MAX_IP_ENTRIES", "30000",
+                "APP_SECURITY_PASSWORD_RESET_COOLDOWN_MAX_ENTRIES", "15000"
+        ));
+        Binder binder = Binder.get(overrideEnv);
+        assertThat(binder.bind("app.security.rate-limiting.login.max-email-entries", String.class).get()).isEqualTo("25000");
+        assertThat(binder.bind("app.security.rate-limiting.login.max-ip-entries", String.class).get()).isEqualTo("30000");
+        assertThat(binder.bind("app.security.password-reset.cooldown-max-entries", String.class).get()).isEqualTo("15000");
+
+        StandardEnvironment blankEnv = loadEnvironmentWithEnvOverrides(Map.of(
+                "APP_SECURITY_RATE_LIMITING_LOGIN_MAX_EMAIL_ENTRIES", "",
+                "APP_SECURITY_RATE_LIMITING_LOGIN_MAX_IP_ENTRIES", "",
+                "APP_SECURITY_PASSWORD_RESET_COOLDOWN_MAX_ENTRIES", ""
+        ));
+        assertThat(blankEnv.getProperty("app.security.rate-limiting.login.max-email-entries")).isEmpty();
+        assertThat(blankEnv.getProperty("app.security.rate-limiting.login.max-ip-entries")).isEmpty();
+        assertThat(blankEnv.getProperty("app.security.password-reset.cooldown-max-entries")).isEmpty();
+    }
+
+    private static Map<String, Object> loadYamlFile(String resourcePath) throws IOException {
+        Yaml yaml = new Yaml();
+        try (InputStream in = BackendResourceGovernanceConfigurationTest.class.getResourceAsStream(resourcePath)) {
+            assertThat(in).as("%s debe existir en el classpath", resourcePath).isNotNull();
+            Map<String, Object> loaded = yaml.load(in);
+            assertThat(loaded).isNotNull();
+            return loaded;
+        }
     }
 
     private static StandardEnvironment loadEnvironmentWithEnvOverrides(Map<String, Object> envOverrides) throws IOException {
