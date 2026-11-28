@@ -3,12 +3,17 @@ package com.easyeat.config;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.task.TaskRejectedException;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.InputStream;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Red de seguridad fundacional de gobernanza de recursos del backend (Spec 029).
@@ -90,6 +95,84 @@ class BackendResourceGovernanceConfigurationTest {
         Map<String, Object> health = getSection(endpoint, "health");
 
         assertThat(health.get("show-details")).hasToString("when-authorized");
+    }
+
+    @Test
+    @DisplayName("FR-002 / D-02: server.tomcat.* debe acotar concurrencia y timeouts por defecto para 512 MB")
+    void tomcatConcurrencyAndTimeoutsShouldHaveBounded512MbDefaults() {
+        Map<String, Object> server = getSection(applicationYaml, "server");
+        Map<String, Object> tomcat = getSection(server, "tomcat");
+        Map<String, Object> threads = getSection(tomcat, "threads");
+
+        assertThat(resolveDefaultInt(threads.get("max"))).isEqualTo(20);
+        assertThat(resolveDefaultInt(threads.get("min-spare"))).isEqualTo(4);
+        assertThat(resolveDefaultInt(tomcat.get("max-connections"))).isEqualTo(100);
+        assertThat(resolveDefaultInt(tomcat.get("accept-count"))).isEqualTo(50);
+        assertThat(resolveDefaultString(tomcat.get("connection-timeout"))).isEqualTo("15s");
+        assertThat(resolveDefaultString(tomcat.get("keep-alive-timeout"))).isEqualTo("30s");
+    }
+
+    @Test
+    @DisplayName("FR-002 / SC-005 / D-02: spring.task.execution.pool.* debe acotar el ejecutor @Async y rechazar con TaskRejectedException al exceder la cola")
+    void asyncTaskExecutorShouldHaveBoundedDefaultsAndRejectOverflow() throws InterruptedException {
+        Map<String, Object> spring = getSection(applicationYaml, "spring");
+        Map<String, Object> task = getSection(spring, "task");
+        Map<String, Object> execution = getSection(task, "execution");
+        Map<String, Object> pool = getSection(execution, "pool");
+
+        int coreSize = resolveDefaultInt(pool.get("core-size"));
+        int maxSize = resolveDefaultInt(pool.get("max-size"));
+        int queueCapacity = resolveDefaultInt(pool.get("queue-capacity"));
+        boolean allowCoreThreadTimeout = Boolean.parseBoolean(resolveDefaultString(pool.get("allow-core-thread-timeout")));
+
+        assertThat(coreSize).isEqualTo(2);
+        assertThat(maxSize).isEqualTo(4);
+        assertThat(queueCapacity).isEqualTo(50);
+        assertThat(allowCoreThreadTimeout).isTrue();
+
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(coreSize);
+        executor.setMaxPoolSize(maxSize);
+        executor.setQueueCapacity(queueCapacity);
+        executor.setAllowCoreThreadTimeOut(allowCoreThreadTimeout);
+        executor.setThreadNamePrefix("async-governance-test-");
+        executor.initialize();
+
+        CountDownLatch blocker = new CountDownLatch(1);
+        CountDownLatch workersStarted = new CountDownLatch(maxSize);
+        try {
+            int saturationCount = maxSize + queueCapacity;
+            for (int i = 0; i < saturationCount; i++) {
+                executor.execute(() -> {
+                    workersStarted.countDown();
+                    try {
+                        blocker.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+            }
+            assertThat(workersStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+            assertThatThrownBy(() -> executor.execute(() -> {
+            })).isInstanceOf(TaskRejectedException.class);
+        } finally {
+            blocker.countDown();
+            executor.shutdown();
+        }
+    }
+
+    private static int resolveDefaultInt(Object rawValue) {
+        return Integer.parseInt(resolveDefaultString(rawValue));
+    }
+
+    private static String resolveDefaultString(Object rawValue) {
+        assertThat(rawValue).isNotNull();
+        String text = String.valueOf(rawValue).trim();
+        if (text.startsWith("${") && text.endsWith("}") && text.contains(":")) {
+            return text.substring(text.indexOf(':') + 1, text.length() - 1);
+        }
+        return text;
     }
 
     @SuppressWarnings("unchecked")

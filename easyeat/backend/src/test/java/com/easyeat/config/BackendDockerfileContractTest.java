@@ -10,7 +10,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@DisplayName("T008 / T009: Contrato estático y estructural de Dockerfile Backend (HU-01)")
+@DisplayName("Contrato estático y estructural de Dockerfile Backend (Specs 017 / 029)")
 class BackendDockerfileContractTest {
 
     private final File dockerfile = new File("Dockerfile");
@@ -73,11 +73,32 @@ class BackendDockerfileContractTest {
                 .withFailMessage("Dockerfile debe copiar el artefacto empaquetado como /app/app.jar")
                 .isTrue();
 
-        boolean hasJvmFlags = lines.stream().anyMatch(line ->
-                line.contains("-XX:+UseContainerSupport") && line.contains("-XX:MaxRAMPercentage=75.0"));
-        assertThat(hasJvmFlags)
-                .withFailMessage("Dockerfile ENTRYPOINT debe incluir -XX:+UseContainerSupport y -XX:MaxRAMPercentage=75.0")
-                .isTrue();
+        String content = String.join("\n", lines);
+
+        assertThat(content)
+                .withFailMessage("Dockerfile NO debe contener el techo obsoleto -XX:MaxRAMPercentage=75.0 (enmienda Spec 029)")
+                .doesNotContain("-XX:MaxRAMPercentage=75.0");
+
+        assertThat(content)
+                .withFailMessage("Dockerfile debe declarar -XX:+UseContainerSupport y -XX:+ExitOnOutOfMemoryError")
+                .contains("-XX:+UseContainerSupport")
+                .contains("-XX:+ExitOnOutOfMemoryError");
+
+        assertThat(content)
+                .withFailMessage("Dockerfile debe definir el perfil por defecto de 512 MB con SerialGC y compactación de heap")
+                .contains("-XX:+UseSerialGC")
+                .contains("-XX:MinHeapFreeRatio=20")
+                .contains("-XX:MaxHeapFreeRatio=40");
+
+        assertThat(content)
+                .withFailMessage("Dockerfile debe acotar Xms=64m, Xmx=176m, MaxMetaspaceSize=112m, ReservedCodeCacheSize=32m, MaxDirectMemorySize=32m, Xss=256k y TieredStopAtLevel=1")
+                .containsPattern("-Xms(\\Q${JVM_MIN_HEAP:-\\E)?64m")
+                .containsPattern("-Xmx(\\Q${JVM_MAX_HEAP:-\\E)?176m")
+                .containsPattern("-XX:MaxMetaspaceSize=(\\Q${JVM_MAX_METASPACE:-\\E)?112m")
+                .containsPattern("-XX:ReservedCodeCacheSize=(\\Q${JVM_CODE_CACHE:-\\E)?32m")
+                .containsPattern("-XX:MaxDirectMemorySize=(\\Q${JVM_DIRECT_MEMORY:-\\E)?32m")
+                .containsPattern("-Xss(\\Q${JVM_THREAD_STACK:-\\E)?256k")
+                .containsPattern("-XX:TieredStopAtLevel=(\\Q${JVM_TIERED_STOP_AT_LEVEL:-\\E)?1");
     }
 }
 
