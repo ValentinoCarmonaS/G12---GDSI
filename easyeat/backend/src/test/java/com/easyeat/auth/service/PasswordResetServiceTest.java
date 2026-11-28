@@ -11,6 +11,10 @@ import com.easyeat.auth.exception.TokenAlreadyConsumedException;
 import com.easyeat.auth.exception.TokenExpiredException;
 import com.easyeat.auth.repository.PasswordResetTokenRepository;
 import com.easyeat.auth.repository.UserRepository;
+import com.easyeat.auth.security.SecurityAuditLogger;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Scheduler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,6 +23,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.lang.reflect.Field;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -227,5 +233,83 @@ class PasswordResetServiceTest {
         assertThatThrownBy(() -> resetService.confirmPasswordReset(rawToken, "NewPass123"))
                 .isInstanceOf(AccountSuspendedException.class);
         verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("FR-006 / SC-005: bounds emailCooldownCache to <= 10,000 entries under 50,000 distinct emails")
+    void shouldBoundEmailCooldownCacheUnder50000DistinctEmails() {
+        when(userRepository.findByEmail(anyString())).thenReturn(Optional.empty());
+
+        for (int i = 0; i < 50_000; i++) {
+            resetService.requestPasswordReset("flood" + i + "@example.com");
+        }
+        resetService.cleanUpCooldownCache();
+
+        assertThat(resetService.estimatedCooldownSize())
+                .isLessThanOrEqualTo(PasswordResetService.DEFAULT_COOLDOWN_MAX_ENTRIES);
+    }
+
+    @Test
+    @DisplayName("FR-006 / Edge Case 2: accepts configurable cooldownMaxEntries via String and falls back to 10,000 on invalid values")
+    void shouldAcceptConfigurableCooldownMaxEntriesAndFallbackDefensively() {
+        SecurityAuditLogger auditLogger = new SecurityAuditLogger(new ObjectMapper());
+
+        PasswordResetService custom = new PasswordResetService(
+                userRepository, tokenRepository, emailService, passwordEncoder, clock,
+                auditLogger, "http://localhost:3000/reset-password", 15, "300");
+        assertThat(custom.getCooldownMaxEntries()).isEqualTo(300L);
+
+        assertThat(new PasswordResetService(
+                userRepository, tokenRepository, emailService, passwordEncoder, clock,
+                auditLogger, "http://localhost:3000/reset-password", 15, null).getCooldownMaxEntries())
+                .isEqualTo(10_000L);
+        assertThat(new PasswordResetService(
+                userRepository, tokenRepository, emailService, passwordEncoder, clock,
+                auditLogger, "http://localhost:3000/reset-password", 15, "").getCooldownMaxEntries())
+                .isEqualTo(10_000L);
+        assertThat(new PasswordResetService(
+                userRepository, tokenRepository, emailService, passwordEncoder, clock,
+                auditLogger, "http://localhost:3000/reset-password", 15, "not-a-number").getCooldownMaxEntries())
+                .isEqualTo(10_000L);
+        assertThat(new PasswordResetService(
+                userRepository, tokenRepository, emailService, passwordEncoder, clock,
+                auditLogger, "http://localhost:3000/reset-password", 15, "0").getCooldownMaxEntries())
+                .isEqualTo(10_000L);
+        assertThat(new PasswordResetService(
+                userRepository, tokenRepository, emailService, passwordEncoder, clock,
+                auditLogger, "http://localhost:3000/reset-password", 15, "-20").getCooldownMaxEntries())
+                .isEqualTo(10_000L);
+    }
+
+    @Test
+    @DisplayName("FR-006 / D-06: enables proactive TTL purge via Scheduler.systemScheduler() on emailCooldownCache")
+    void shouldUseSystemSchedulerForProactiveTtlPurge() throws Exception {
+        Field cacheField = PasswordResetService.class.getDeclaredField("emailCooldownCache");
+        cacheField.setAccessible(true);
+        Cache<?, ?> cache = (Cache<?, ?>) cacheField.get(resetService);
+        assertThat(cache.policy().expireAfterWrite()).isPresent();
+
+        Field internalCacheField = cache.getClass().getDeclaredField("cache");
+        internalCacheField.setAccessible(true);
+        Object boundedLocalCache = internalCacheField.get(cache);
+
+        Class<?> current = boundedLocalCache.getClass();
+        Object pacer = null;
+        while (current != null) {
+            try {
+                java.lang.reflect.Method m = current.getDeclaredMethod("pacer");
+                m.setAccessible(true);
+                pacer = m.invoke(boundedLocalCache);
+                break;
+            } catch (NoSuchMethodException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        assertThat(pacer).as("emailCooldownCache debe tener Pacer activo").isNotNull();
+        Field schedulerField = pacer.getClass().getDeclaredField("scheduler");
+        schedulerField.setAccessible(true);
+        assertThat(schedulerField.get(pacer))
+                .as("emailCooldownCache debe usar Scheduler.systemScheduler()")
+                .isEqualTo(Scheduler.systemScheduler());
     }
 }

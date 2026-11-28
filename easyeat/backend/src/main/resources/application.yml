@@ -20,6 +20,10 @@ server:
 spring:
   application:
     name: easyeat-backend
+    admin:
+      enabled: false
+  jmx:
+    enabled: false
   lifecycle:
     timeout-per-shutdown-phase: ${SERVER_SHUTDOWN_TIMEOUT:20s}
   task:
@@ -59,9 +63,10 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+    show-sql: false
     properties:
       hibernate:
-        format_sql: true
+        format_sql: false
   mail:
     # spring.mail.host se omite intencionalmente por defecto para que JavaMailSender solo se active
     # cuando SPRING_MAIL_HOST este definido en el entorno (evita bloqueos SMTP en Render Free).
@@ -91,12 +96,15 @@ app:
       login:
         max-attempts: 5
         duration-minutes: 15
+        max-email-entries: ${APP_SECURITY_RATE_LIMITING_LOGIN_MAX_EMAIL_ENTRIES:10000}
+        max-ip-entries: ${APP_SECURITY_RATE_LIMITING_LOGIN_MAX_IP_ENTRIES:10000}
       reset:
         max-attempts: 1
         duration-seconds: 60
     password-reset:
       token-validity-minutes: 15
       base-url: ${APP_PASSWORD_RESET_BASE_URL:http://localhost:3000/reset-password}
+      cooldown-max-entries: ${APP_SECURITY_PASSWORD_RESET_COOLDOWN_MAX_ENTRIES:10000}
     email-verification:
       token-validity-hours: 24
       cooldown-seconds: 60

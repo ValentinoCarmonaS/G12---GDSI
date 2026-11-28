@@ -7,6 +7,8 @@ import com.easyeat.auth.repository.UserRepository;
 import com.easyeat.auth.security.JwtAuthenticationFilter;
 import com.easyeat.auth.security.JwtService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Scheduler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -15,6 +17,8 @@ import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
+
+import java.lang.reflect.Field;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -181,5 +185,37 @@ class UserSessionCacheTest {
         assertThat(new UserSessionCache(userRepository, "invalid").getMaxSize()).isEqualTo(UserSessionCache.MAX_SIZE);
         assertThat(new UserSessionCache(userRepository, "0").getMaxSize()).isEqualTo(UserSessionCache.MAX_SIZE);
         assertThat(new UserSessionCache(userRepository, "-10").getMaxSize()).isEqualTo(UserSessionCache.MAX_SIZE);
+    }
+
+    @Test
+    @DisplayName("FR-006 / D-06: enables proactive TTL purge via Scheduler.systemScheduler()")
+    void shouldUseSystemSchedulerForProactiveTtlPurge() throws Exception {
+        Field cacheField = UserSessionCache.class.getDeclaredField("cache");
+        cacheField.setAccessible(true);
+        Cache<?, ?> caffeineCache = (Cache<?, ?>) cacheField.get(cache);
+        assertThat(caffeineCache.policy().expireAfterWrite()).isPresent();
+
+        Field internalField = caffeineCache.getClass().getDeclaredField("cache");
+        internalField.setAccessible(true);
+        Object boundedLocalCache = internalField.get(caffeineCache);
+
+        Class<?> current = boundedLocalCache.getClass();
+        Object pacer = null;
+        while (current != null) {
+            try {
+                java.lang.reflect.Method m = current.getDeclaredMethod("pacer");
+                m.setAccessible(true);
+                pacer = m.invoke(boundedLocalCache);
+                break;
+            } catch (NoSuchMethodException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        assertThat(pacer).as("UserSessionCache debe tener Pacer activo").isNotNull();
+        Field schedulerField = pacer.getClass().getDeclaredField("scheduler");
+        schedulerField.setAccessible(true);
+        assertThat(schedulerField.get(pacer))
+                .as("UserSessionCache debe usar Scheduler.systemScheduler()")
+                .isEqualTo(Scheduler.systemScheduler());
     }
 }

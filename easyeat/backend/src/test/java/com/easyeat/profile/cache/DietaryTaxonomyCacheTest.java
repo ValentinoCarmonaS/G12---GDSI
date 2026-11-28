@@ -3,12 +3,16 @@ package com.easyeat.profile.cache;
 import com.easyeat.profile.domain.DietaryCategory;
 import com.easyeat.profile.domain.DietaryRestriction;
 import com.easyeat.profile.repository.DietaryRestrictionRepository;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Scheduler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.lang.reflect.Field;
 
 import java.util.List;
 import java.util.Map;
@@ -76,5 +80,37 @@ class DietaryTaxonomyCacheTest {
         cache.getAll();
 
         verify(repository, times(2)).findAllByOrderByCategoryAscNameAsc();
+    }
+
+    @Test
+    @DisplayName("FR-006 / D-06: enables proactive TTL purge via Scheduler.systemScheduler()")
+    void shouldUseSystemSchedulerForProactiveTtlPurge() throws Exception {
+        Field cacheField = DietaryTaxonomyCache.class.getDeclaredField("cache");
+        cacheField.setAccessible(true);
+        Cache<?, ?> caffeineCache = (Cache<?, ?>) cacheField.get(cache);
+        assertThat(caffeineCache.policy().expireAfterWrite()).isPresent();
+
+        Field internalField = caffeineCache.getClass().getDeclaredField("cache");
+        internalField.setAccessible(true);
+        Object boundedLocalCache = internalField.get(caffeineCache);
+
+        Class<?> current = boundedLocalCache.getClass();
+        Object pacer = null;
+        while (current != null) {
+            try {
+                java.lang.reflect.Method m = current.getDeclaredMethod("pacer");
+                m.setAccessible(true);
+                pacer = m.invoke(boundedLocalCache);
+                break;
+            } catch (NoSuchMethodException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        assertThat(pacer).as("DietaryTaxonomyCache debe tener Pacer activo").isNotNull();
+        Field schedulerField = pacer.getClass().getDeclaredField("scheduler");
+        schedulerField.setAccessible(true);
+        assertThat(schedulerField.get(pacer))
+                .as("DietaryTaxonomyCache debe usar Scheduler.systemScheduler()")
+                .isEqualTo(Scheduler.systemScheduler());
     }
 }

@@ -4,6 +4,7 @@ import com.easyeat.operations.domain.EstablishmentOperatingSchedule;
 import com.easyeat.operations.repository.OperatingScheduleRepository;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Scheduler;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.PostRemove;
 import jakarta.persistence.PostUpdate;
@@ -39,6 +40,7 @@ public class OperatingScheduleCache {
         this.cache = Caffeine.newBuilder()
                 .maximumSize(MAX_SIZE)
                 .expireAfterWrite(Duration.ofMinutes(TTL_MINUTES))
+                .scheduler(Scheduler.systemScheduler())
                 .build();
         activeInstance = this;
     }
