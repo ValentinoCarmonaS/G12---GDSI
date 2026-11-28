@@ -174,7 +174,7 @@ description: "Lista de tareas atómicas ordenadas por dependencia con enfoque TD
 > **NOTA: Actualizar primero las verificaciones contractuales para confirmar cobertura completa de [Contrato 02](./contracts/02-packaged-image-contract.md) y detectar cualquier desvío.**
 
 - [X] T040 [P] [US5] Actualizar `easyeat/backend/src/test/resources/scripts/verify-backend-image.sh` para preservar las comprobaciones de `017` (`easyeat`, `0` archivos `.java`, ausencia de `mvn`, bases Alpine), retirar la exigencia obsoleta de `-XX:MaxRAMPercentage=75.0` y validar `exec java`, `-XX:+UseContainerSupport`, defaults parametrizables `512 MB` y sobreescritura efectiva de variables de entorno sobre la misma imagen (`FR-009`, `SC-003`, `SC-006`, `D-09`, `contracts/02`)
-- [ ] T041 [P] [US5] Consolidar `easyeat/backend/src/test/java/com/easyeat/config/BackendDockerfileContractTest.java` alineado al resultado empírico definitivo de `T028` (conservación o retiro limpio de AppCDS) verificando todos los invariantes de [Contrato 02](./contracts/02-packaged-image-contract.md) (`FR-009`, `SC-006`, `D-09`)
+- [X] T041 [P] [US5] Consolidar `easyeat/backend/src/test/java/com/easyeat/config/BackendDockerfileContractTest.java` alineado al resultado empírico definitivo de `T028` (conservación o retiro limpio de AppCDS) verificando todos los invariantes de [Contrato 02](./contracts/02-packaged-image-contract.md) (`FR-009`, `SC-006`, `D-09`)
 
 ### Implementación documental y validación para User Story 5 (GREEN)
 
