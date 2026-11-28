@@ -188,6 +188,59 @@ Módulo implementado para la transición atómica desde la cocina hacia el table
   - `VITE_COUNTER_POLL_INTERVAL_MS`: intervalo en milisegundos del polling reactivo del tablero de mostrador (`4000` por defecto).
 - Para el recorrido completo de validación de extremo a extremo (12 escenarios operativos), consultar [specs/020-counter-dispatch-ready-orders/quickstart.md](specs/020-counter-dispatch-ready-orders/quickstart.md).
 
+## Despliegue, perfiles de recursos por tier y escalabilidad (Feature 029)
+
+La imagen productiva del backend (`easyeat/backend/Dockerfile`) sigue un diseño 12-Factor inmutable: el mismo artefacto compilado opera con valores por defecto seguros para entornos restringidos de `512 MB` sin swap (`0,1` vCPU) y escala verticalmente mediante variables de entorno hacia instancias pagas (`1–2 GB` y `4+ GB`) sin cambios de código ni reconstrucción.
+
+Características operativas incorporadas:
+- **Gobernanza integral de memoria JVM**: reemplaza el techo obsoleto `-XX:MaxRAMPercentage=75.0` por límites explícitos y coordinados sobre heap, metaspace, caché de código, memoria directa y pila por hilo, con expansión POSIX `${VAR:-default}` y sanitización (`unset`) de variables vacías antes de `exec java`.
+- **Arranque en frío optimizado con evidencia (`T028`)**: extracción en fase de construcción (`jarmode=tools extract`) y archivo AppCDS (`/app/application.jsa`) cargado con `-Xshare:auto` (degradación limpia ante overrides de GC o memoria en tiers superiores).
+- **Sondas de ciclo de vida y apagado ordenado**: `exec java` como `PID 1` con propagación directa de `SIGTERM`, `server.shutdown: graceful` (`20s` por defecto), drenaje del ejecutor `@Async` (`15s`) y sondas públicas `/actuator/health`, `/actuator/health/liveness` y `/actuator/health/readiness` sin exponer métricas internas.
+- **Higiene productiva y acotamiento en memoria**: purga proactiva por TTL (`Scheduler.systemScheduler()`) en las 7 cachés Caffeine, tope configurable de `10.000` entradas en `RateLimitingService` (correo e IP) y `PasswordResetService`, exclusión de `UserDetailsServiceAutoConfiguration` y desactivación de JMX, `spring.application.admin` y `hibernate.format_sql` en producción.
+
+### Perfiles de recursos recomendados por tier
+
+| Variable de entorno | Tier 1: `512 MB` (Render Free, `0,1` vCPU) | Tier 2: `1–2 GB` (Railway inicial, `1–2` vCPU) | Tier 3: `4+ GB` (Railway institucional `~20.000` comensales / `4` sedes, `4+` vCPU) |
+| --- | --- | --- | --- |
+| `JVM_MIN_HEAP` | `64m` | `256m` | `1024m` |
+| `JVM_MAX_HEAP` | `176m` | `768m` (1 GB) / `1024m` (2 GB) | `2048m`–`2560m` |
+| `JVM_MAX_METASPACE` | `112m` | `192m` | `256m` |
+| `JVM_CODE_CACHE` | `32m` | `128m` | `256m` |
+| `JVM_DIRECT_MEMORY` | `32m` | `128m` | `256m` |
+| `JVM_THREAD_STACK` | `256k` | `512k` | `512k` |
+| `JVM_GC_OPTS` | `-XX:+UseSerialGC` | `-XX:+UseG1GC` | `-XX:+UseG1GC` |
+| `JVM_HEAP_FREE_OPTS` | `-XX:MinHeapFreeRatio=20 -XX:MaxHeapFreeRatio=40` | `-XX:MinHeapFreeRatio=20 -XX:MaxHeapFreeRatio=40` | `-XX:MinHeapFreeRatio=20 -XX:MaxHeapFreeRatio=40` |
+| `JVM_TIERED_STOP_AT_LEVEL` | `1` | `4` | `4` |
+| `JVM_CDS_OPTS` | `-Xshare:auto -XX:SharedArchiveFile=/app/application.jsa` | `-Xshare:auto -XX:SharedArchiveFile=/app/application.jsa` | `-Xshare:auto -XX:SharedArchiveFile=/app/application.jsa` |
+| `SERVER_TOMCAT_THREADS_MAX` | `20` | `60` | `150` |
+| `SERVER_TOMCAT_THREADS_MIN_SPARE` | `4` | `10` | `20` |
+| `SERVER_TOMCAT_MAX_CONNECTIONS` | `100` | `400` | `1000` |
+| `SERVER_TOMCAT_ACCEPT_COUNT` | `50` | `100` | `200` |
+| `SERVER_TOMCAT_CONNECTION_TIMEOUT` | `15s` | `15s` | `15s` |
+| `SERVER_TOMCAT_KEEP_ALIVE_TIMEOUT` | `30s` | `45s` | `60s` |
+| `SERVER_SHUTDOWN_TIMEOUT` | `20s` | `20s` | `30s` |
+| `SPRING_TASK_EXECUTION_POOL_CORE_SIZE` | `2` | `4` | `8` |
+| `SPRING_TASK_EXECUTION_POOL_MAX_SIZE` | `4` | `8` | `16` |
+| `SPRING_TASK_EXECUTION_POOL_QUEUE_CAPACITY` | `50` | `200` | `500` |
+| `SPRING_TASK_EXECUTION_SHUTDOWN_AWAIT_TERMINATION_PERIOD` | `15s` | `15s` | `20s` |
+| `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE` | `5` | `15` | `30` |
+| `SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE` | `5` | `10` | `15` |
+| `APP_CACHE_USER_SESSION_MAX_SIZE` | `2000` | `10000` | `25000` |
+| `APP_SECURITY_RATE_LIMITING_LOGIN_MAX_EMAIL_ENTRIES` | `10000` | `10000` | `25000` |
+| `APP_SECURITY_RATE_LIMITING_LOGIN_MAX_IP_ENTRIES` | `10000` | `10000` | `25000` |
+| `APP_SECURITY_PASSWORD_RESET_COOLDOWN_MAX_ENTRIES` | `10000` | `10000` | `25000` |
+
+Para la plantilla completa de variables opcionales y sus valores por defecto, consultar `easyeat/backend/.env.example` y [specs/029-backend-resource-efficiency/contracts/01-runtime-resource-governance-contract.md](specs/029-backend-resource-efficiency/contracts/01-runtime-resource-governance-contract.md).
+
+### Criterios arquitectónicos para evolución multi-réplica
+
+Antes de escalar horizontalmente a `N > 1` réplicas simultáneas del backend:
+
+1. **Invalidación distribuida de sesiones y metadatos**: migrar `UserSessionCache`, `BrandingCache` y `OperatingScheduleCache` (o su canal de invalidación) a un almacenamiento o bus compartido (por ejemplo, Redis) para evitar lecturas obsoletas entre réplicas tras revocaciones de sesión o cambios de branding y horarios.
+2. **Control de tasa y enfriamiento compartidos**: externalizar los contadores de `RateLimitingService` y `PasswordResetService` a un almacén compartido para que los umbrales (`5` intentos por correo, `50` por IP y `60 s` de enfriamiento) se apliquen de forma global y no multiplicados por `N`.
+3. **Medios binarios (`BYTEA`)**: evaluar la migración de `dish_photos`, `restaurant_logos` y `user_photos` hacia almacenamiento de objetos externo (S3/R2) con caché HTTP/CDN cuando la concurrencia de descargas supere el ancho de banda de PostgreSQL.
+4. **Presupuesto de conexiones a PostgreSQL**: garantizar que `N × SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE` no exceda el límite `max_connections` del servidor PostgreSQL administrado (o incorporar un pooler compatible con migraciones separadas de Flyway).
+
 
 
 
