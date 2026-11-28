@@ -4,6 +4,7 @@ import com.easyeat.profile.domain.DietaryRestriction;
 import com.easyeat.profile.repository.DietaryRestrictionRepository;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Scheduler;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -31,6 +32,7 @@ public class DietaryTaxonomyCache {
         this.cache = Caffeine.newBuilder()
                 .maximumSize(MAX_SIZE)
                 .expireAfterWrite(Duration.ofMinutes(TTL_MINUTES))
+                .scheduler(Scheduler.systemScheduler())
                 .build();
     }
 

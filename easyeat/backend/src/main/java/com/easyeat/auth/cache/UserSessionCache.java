@@ -4,6 +4,7 @@ import com.easyeat.auth.domain.User;
 import com.easyeat.auth.repository.UserRepository;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Scheduler;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.PostRemove;
 import jakarta.persistence.PostUpdate;
@@ -46,6 +47,7 @@ public class UserSessionCache {
         this.cache = Caffeine.newBuilder()
                 .maximumSize(this.maxSize)
                 .expireAfterWrite(Duration.ofMinutes(TTL_MINUTES))
+                .scheduler(Scheduler.systemScheduler())
                 .build();
         activeInstance = this;
     }

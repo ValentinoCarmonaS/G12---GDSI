@@ -4,6 +4,7 @@ import com.easyeat.catalog.domain.RestaurantBranding;
 import com.easyeat.catalog.dto.RestaurantBrandingResponse;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Scheduler;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.PostRemove;
 import jakarta.persistence.PostUpdate;
@@ -45,6 +46,7 @@ public class BrandingCache {
         this.cache = Caffeine.newBuilder()
                 .maximumSize(MAX_SIZE)
                 .expireAfterWrite(Duration.ofMinutes(TTL_MINUTES))
+                .scheduler(Scheduler.systemScheduler())
                 .build();
         activeInstance = this;
     }
