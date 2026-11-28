@@ -26,7 +26,7 @@ description: "Lista de tareas atómicas ordenadas por dependencia con enfoque TD
 
 **Purpose**: Confirmar línea base limpia sin dependencias nuevas ni cambios fuera de alcance y medir el tiempo de arranque en frío actual como referencia para la compuerta de `FR-004` / `SC-004`.
 
-- [ ] T001 Verificar línea base de pruebas contractuales heredadas (`mvn test -Dtest=BackendDockerfileContractTest,BackendDockerignoreTest,NeonDataSourceConfigurationTest,NeonDataSourceConfigurationYamlTest,ActuatorHealthEndpointConfigurationYamlTest,ActuatorHealthEndpointIntegrationTest,HttpTransportOptimizationTest` en `easyeat/backend/`), ausencia de nuevas dependencias en `easyeat/backend/pom.xml` e inmutabilidad de `easyeat/frontend/` y `easyeat/backend/src/main/resources/db/migration/` (`FR-008`, `D-08`)
+- [X] T001 Verificar línea base de pruebas contractuales heredadas (`mvn test -Dtest=BackendDockerfileContractTest,BackendDockerignoreTest,NeonDataSourceConfigurationTest,NeonDataSourceConfigurationYamlTest,ActuatorHealthEndpointConfigurationYamlTest,ActuatorHealthEndpointIntegrationTest,HttpTransportOptimizationTest` en `easyeat/backend/`), ausencia de nuevas dependencias en `easyeat/backend/pom.xml` e inmutabilidad de `easyeat/frontend/` y `easyeat/backend/src/main/resources/db/migration/` (`FR-008`, `D-08`)
 - [ ] T002 Construir la imagen Docker de línea base desde `easyeat/backend/Dockerfile` y registrar el tiempo de arranque en frío bajo restricción `--cpus=0.1 --memory=512m --memory-swap=512m` como referencia empírica frente a `205–226 s` para la compuerta de `FR-004` / `SC-004` (`D-04`, `quickstart.md §3 US3`)
 
 ---
