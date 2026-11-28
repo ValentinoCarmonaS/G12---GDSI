@@ -208,3 +208,20 @@ Medición ejecutada en el host local (Docker Engine `29.5.3`, Windows/Docker Des
 | Memoria residente en reposo post-arranque (`docker stats`) | `320.7 MiB / 512 MiB` (`62.63 %`) | Meta `SC-002`: `≤ 290 MB` (`≤ 57 %`) |
 | Advertencias `"Using generated security password"` en logs | `1` | Meta `SC-005`: `0` |
 | Estado del contenedor en reposo | `OOMKilled=false`, `RestartCount=0`, `Status=running` | — |
+
+---
+
+## 6. Compuerta empírica de arranque en frío, sondas y apagado ordenado (T028 — 28/11/2026)
+
+Medición *apples-to-apples* ejecutada en el mismo host local (Docker Engine `29.5.3`, Windows/Docker Desktop) bajo `--cpus=0.1 --memory=512m --memory-swap=512m` contra `postgres:16-alpine`, comparando `jarmode=tools extract` (`-Xshare:off`) frente a `extract + AppCDS` (`-Xshare:auto -XX:SharedArchiveFile=/app/application.jsa`) y la línea base `T002`:
+
+| Variante medida (`T028`) | *Wall-clock* (`docker run` → `readiness 200`) | Mejora vs `T002` (`527.72 s`) | Mejora adicional vs `extract` | Log Spring Boot (`Started EasyEatApplication`) | Memoria en reposo (`docker stats`) | Apagado `SIGTERM` (`docker stop --time=25`) |
+|---|---|---|---|---|---|---|
+| Línea base (`T002`, fat JAR, `75 %`) | `527.72 s` | — | — | `489.963 s` | `320.7 MiB / 512 MiB` (`62.63 %`) | — |
+| `extract` solo (`-Xshare:off`) | `273.34 s` | **-48.20 %** | — | `258.378 s` | `276.0 MiB / 512 MiB` (`53.90 %`) | `1.00 s` (en reposo, `ExitCode=143`) |
+| `extract + AppCDS` (defaults `029`) | `189.41 s` | **-64.11 %** | **-30.71 %** | `179.386 s` | `238.4 MiB / 512 MiB` (`46.55 %`) | `1.19 s` (con tráfico activo, `Graceful shutdown complete`, `ExitCode=143`) |
+
+Verificaciones adicionales de `T028`:
+- **Sondas y superficie pública**: `GET /actuator/health` (`200`), `GET /actuator/health/liveness` (`200`), `GET /actuator/health/readiness` (`200`) y `GET /actuator/metrics` (`401`, no expuesto públicamente).
+- **Compatibilidad de overrides Tier 2**: la misma imagen arrancó en `13.71 s` como `PID 1` (`easyeat`) con `-XX:+UseG1GC -Xms256m -Xmx1024m -XX:TieredStopAtLevel=4` y `-Xshare:auto` sin fallar ni requerir reconstrucción.
+- **Decisión de compuerta (`FR-004` / `SC-004`)**: **SE CONSERVA AppCDS** (`/app/application.jsa` + `JVM_CDS_OPTS` con `-Xshare:auto`), al superar ampliamente el umbral (`-64.11 %` total vs `T002`, `-30.71 %` adicional sobre `extract` y reducción adicional de `37.6 MiB` en reposo hasta `238.4 MiB`, `46.55 %` de `512 MiB`).
