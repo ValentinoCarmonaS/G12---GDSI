@@ -151,4 +151,35 @@ class UserSessionCacheTest {
         assertThat(res3.getStatus()).isEqualTo(403);
         verify(userRepository, times(2)).findById(userId);
     }
+
+    @Test
+    @DisplayName("FR-003 / D-06: accepts configurable maxSize as String and enforces bounded capacity")
+    void shouldAcceptConfigurableMaxSizeAndEnforceBound() {
+        UserSessionCache largeCache = new UserSessionCache(userRepository, "10000");
+        assertThat(largeCache.getMaxSize()).isEqualTo(10000L);
+
+        UserSessionCache smallCache = new UserSessionCache(userRepository, "2");
+        assertThat(smallCache.getMaxSize()).isEqualTo(2L);
+
+        for (int i = 0; i < 10; i++) {
+            UUID id = UUID.randomUUID();
+            User user = new User("user" + i + "@easyeat.com", "hash", UserRole.COMENSAL);
+            user.setId(id);
+            when(userRepository.findById(id)).thenReturn(Optional.of(user));
+            smallCache.getById(id);
+        }
+        smallCache.cleanUp();
+        assertThat(smallCache.estimatedSize()).isLessThanOrEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("FR-003 / Edge Case 2: falls back to MAX_SIZE=2000 when maxSize is null, blank, non-numeric or <= 0")
+    void shouldFallbackToDefaultMaxSizeOnInvalidOrBlankInput() {
+        assertThat(new UserSessionCache(userRepository, null).getMaxSize()).isEqualTo(UserSessionCache.MAX_SIZE);
+        assertThat(new UserSessionCache(userRepository, "").getMaxSize()).isEqualTo(UserSessionCache.MAX_SIZE);
+        assertThat(new UserSessionCache(userRepository, "   ").getMaxSize()).isEqualTo(UserSessionCache.MAX_SIZE);
+        assertThat(new UserSessionCache(userRepository, "invalid").getMaxSize()).isEqualTo(UserSessionCache.MAX_SIZE);
+        assertThat(new UserSessionCache(userRepository, "0").getMaxSize()).isEqualTo(UserSessionCache.MAX_SIZE);
+        assertThat(new UserSessionCache(userRepository, "-10").getMaxSize()).isEqualTo(UserSessionCache.MAX_SIZE);
+    }
 }
