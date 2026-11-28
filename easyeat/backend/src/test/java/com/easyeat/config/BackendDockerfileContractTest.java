@@ -85,20 +85,26 @@ class BackendDockerfileContractTest {
                 .contains("-XX:+ExitOnOutOfMemoryError");
 
         assertThat(content)
-                .withFailMessage("Dockerfile debe definir el perfil por defecto de 512 MB con SerialGC y compactación de heap")
-                .contains("-XX:+UseSerialGC")
-                .contains("-XX:MinHeapFreeRatio=20")
-                .contains("-XX:MaxHeapFreeRatio=40");
+                .withFailMessage("Dockerfile debe usar ENTRYPOINT [\"sh\", \"-c\", \"... exec java ...\"] para propagar SIGTERM a PID 1")
+                .contains("ENTRYPOINT [\"sh\", \"-c\"")
+                .contains("exec java");
 
         assertThat(content)
-                .withFailMessage("Dockerfile debe acotar Xms=64m, Xmx=176m, MaxMetaspaceSize=112m, ReservedCodeCacheSize=32m, MaxDirectMemorySize=32m, Xss=256k y TieredStopAtLevel=1")
-                .containsPattern("-Xms(\\Q${JVM_MIN_HEAP:-\\E)?64m")
-                .containsPattern("-Xmx(\\Q${JVM_MAX_HEAP:-\\E)?176m")
-                .containsPattern("-XX:MaxMetaspaceSize=(\\Q${JVM_MAX_METASPACE:-\\E)?112m")
-                .containsPattern("-XX:ReservedCodeCacheSize=(\\Q${JVM_CODE_CACHE:-\\E)?32m")
-                .containsPattern("-XX:MaxDirectMemorySize=(\\Q${JVM_DIRECT_MEMORY:-\\E)?32m")
-                .containsPattern("-Xss(\\Q${JVM_THREAD_STACK:-\\E)?256k")
-                .containsPattern("-XX:TieredStopAtLevel=(\\Q${JVM_TIERED_STOP_AT_LEVEL:-\\E)?1");
+                .withFailMessage("Dockerfile debe sanitizar (unset) variables vacías de Spring/aplicación antes de exec java")
+                .contains("unset");
+
+        assertThat(content)
+                .withFailMessage("Dockerfile debe parametrizar las opciones JVM con expansión POSIX ${VAR:-default} resiliente a variables vacías")
+                .contains("-Xms${JVM_MIN_HEAP:-64m}")
+                .contains("-Xmx${JVM_MAX_HEAP:-176m}")
+                .contains("-XX:MaxMetaspaceSize=${JVM_MAX_METASPACE:-112m}")
+                .contains("-XX:ReservedCodeCacheSize=${JVM_CODE_CACHE:-32m}")
+                .contains("-XX:MaxDirectMemorySize=${JVM_DIRECT_MEMORY:-32m}")
+                .contains("-Xss${JVM_THREAD_STACK:-256k}")
+                .contains("${JVM_GC_OPTS:--XX:+UseSerialGC}")
+                .contains("${JVM_HEAP_FREE_OPTS:--XX:MinHeapFreeRatio=20 -XX:MaxHeapFreeRatio=40}")
+                .contains("-XX:TieredStopAtLevel=${JVM_TIERED_STOP_AT_LEVEL:-1}")
+                .contains("${JVM_EXTRA_OPTS:-}");
     }
 }
 

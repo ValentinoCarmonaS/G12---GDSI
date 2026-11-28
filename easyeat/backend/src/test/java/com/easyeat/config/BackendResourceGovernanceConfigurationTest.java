@@ -3,11 +3,19 @@ package com.easyeat.config;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.yaml.snakeyaml.Yaml;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -160,6 +168,108 @@ class BackendResourceGovernanceConfigurationTest {
             blocker.countDown();
             executor.shutdown();
         }
+    }
+
+    @Test
+    @DisplayName("FR-003 / SC-003 / D-03: application.yml debe parametrizar Tomcat, @Async y caché de sesiones preservando defaults sin env vars")
+    void governancePropertiesShouldDeclare12FactorPlaceholdersAndPreserveDefaults() throws IOException {
+        Map<String, Object> server = getSection(applicationYaml, "server");
+        Map<String, Object> tomcat = getSection(server, "tomcat");
+        Map<String, Object> threads = getSection(tomcat, "threads");
+
+        assertThat(threads.get("max")).hasToString("${SERVER_TOMCAT_THREADS_MAX:20}");
+        assertThat(threads.get("min-spare")).hasToString("${SERVER_TOMCAT_THREADS_MIN_SPARE:4}");
+        assertThat(tomcat.get("max-connections")).hasToString("${SERVER_TOMCAT_MAX_CONNECTIONS:100}");
+        assertThat(tomcat.get("accept-count")).hasToString("${SERVER_TOMCAT_ACCEPT_COUNT:50}");
+        assertThat(tomcat.get("connection-timeout")).hasToString("${SERVER_TOMCAT_CONNECTION_TIMEOUT:15s}");
+        assertThat(tomcat.get("keep-alive-timeout")).hasToString("${SERVER_TOMCAT_KEEP_ALIVE_TIMEOUT:30s}");
+
+        Map<String, Object> spring = getSection(applicationYaml, "spring");
+        Map<String, Object> task = getSection(spring, "task");
+        Map<String, Object> execution = getSection(task, "execution");
+        Map<String, Object> pool = getSection(execution, "pool");
+
+        assertThat(pool.get("core-size")).hasToString("${SPRING_TASK_EXECUTION_POOL_CORE_SIZE:2}");
+        assertThat(pool.get("max-size")).hasToString("${SPRING_TASK_EXECUTION_POOL_MAX_SIZE:4}");
+        assertThat(pool.get("queue-capacity")).hasToString("${SPRING_TASK_EXECUTION_POOL_QUEUE_CAPACITY:50}");
+
+        Map<String, Object> app = getSection(applicationYaml, "app");
+        Map<String, Object> cache = getSection(app, "cache");
+        Map<String, Object> userSession = getSection(cache, "user-session");
+        assertThat(userSession.get("max-size")).hasToString("${APP_CACHE_USER_SESSION_MAX_SIZE:2000}");
+
+        StandardEnvironment defaultEnv = loadEnvironmentWithEnvOverrides(Map.of());
+        assertThat(defaultEnv.getProperty("server.tomcat.threads.max", Integer.class)).isEqualTo(20);
+        assertThat(defaultEnv.getProperty("server.tomcat.threads.min-spare", Integer.class)).isEqualTo(4);
+        assertThat(defaultEnv.getProperty("server.tomcat.max-connections", Integer.class)).isEqualTo(100);
+        assertThat(defaultEnv.getProperty("server.tomcat.accept-count", Integer.class)).isEqualTo(50);
+        assertThat(defaultEnv.getProperty("server.tomcat.connection-timeout")).isEqualTo("15s");
+        assertThat(defaultEnv.getProperty("server.tomcat.keep-alive-timeout")).isEqualTo("30s");
+        assertThat(defaultEnv.getProperty("spring.task.execution.pool.core-size", Integer.class)).isEqualTo(2);
+        assertThat(defaultEnv.getProperty("spring.task.execution.pool.max-size", Integer.class)).isEqualTo(4);
+        assertThat(defaultEnv.getProperty("spring.task.execution.pool.queue-capacity", Integer.class)).isEqualTo(50);
+        assertThat(defaultEnv.getProperty("app.cache.user-session.max-size")).isEqualTo("2000");
+    }
+
+    @Test
+    @DisplayName("FR-003 / SC-003 / D-03 / Edge Case 2: variables de entorno deben sobreescribir Tomcat, @Async, HikariCP (relaxed binding) y UserSessionCache")
+    void environmentVariablesShouldOverrideTomcatAsyncHikariAndSessionCache() throws IOException {
+        Map<String, Object> tier2Env = Map.ofEntries(
+                Map.entry("SERVER_TOMCAT_THREADS_MAX", "60"),
+                Map.entry("SERVER_TOMCAT_THREADS_MIN_SPARE", "10"),
+                Map.entry("SERVER_TOMCAT_MAX_CONNECTIONS", "400"),
+                Map.entry("SERVER_TOMCAT_ACCEPT_COUNT", "100"),
+                Map.entry("SERVER_TOMCAT_CONNECTION_TIMEOUT", "20s"),
+                Map.entry("SERVER_TOMCAT_KEEP_ALIVE_TIMEOUT", "45s"),
+                Map.entry("SPRING_TASK_EXECUTION_POOL_CORE_SIZE", "4"),
+                Map.entry("SPRING_TASK_EXECUTION_POOL_MAX_SIZE", "8"),
+                Map.entry("SPRING_TASK_EXECUTION_POOL_QUEUE_CAPACITY", "200"),
+                Map.entry("SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE", "15"),
+                Map.entry("SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE", "10"),
+                Map.entry("SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT", "45000"),
+                Map.entry("SPRING_DATASOURCE_HIKARI_VALIDATION_TIMEOUT", "8000"),
+                Map.entry("APP_CACHE_USER_SESSION_MAX_SIZE", "10000")
+        );
+
+        StandardEnvironment env = loadEnvironmentWithEnvOverrides(tier2Env);
+        Binder binder = Binder.get(env);
+
+        assertThat(binder.bind("server.tomcat.threads.max", Integer.class).get()).isEqualTo(60);
+        assertThat(binder.bind("server.tomcat.threads.min-spare", Integer.class).get()).isEqualTo(10);
+        assertThat(binder.bind("server.tomcat.max-connections", Integer.class).get()).isEqualTo(400);
+        assertThat(binder.bind("server.tomcat.accept-count", Integer.class).get()).isEqualTo(100);
+        assertThat(binder.bind("server.tomcat.connection-timeout", String.class).get()).isEqualTo("20s");
+        assertThat(binder.bind("server.tomcat.keep-alive-timeout", String.class).get()).isEqualTo("45s");
+
+        assertThat(binder.bind("spring.task.execution.pool.core-size", Integer.class).get()).isEqualTo(4);
+        assertThat(binder.bind("spring.task.execution.pool.max-size", Integer.class).get()).isEqualTo(8);
+        assertThat(binder.bind("spring.task.execution.pool.queue-capacity", Integer.class).get()).isEqualTo(200);
+
+        assertThat(binder.bind("spring.datasource.hikari.maximum-pool-size", Integer.class).get()).isEqualTo(15);
+        assertThat(binder.bind("spring.datasource.hikari.minimum-idle", Integer.class).get()).isEqualTo(10);
+        assertThat(binder.bind("spring.datasource.hikari.connection-timeout", Integer.class).get()).isEqualTo(45000);
+        assertThat(binder.bind("spring.datasource.hikari.validation-timeout", Integer.class).get()).isEqualTo(8000);
+
+        assertThat(binder.bind("app.cache.user-session.max-size", String.class).get()).isEqualTo("10000");
+
+        StandardEnvironment blankSessionEnv = loadEnvironmentWithEnvOverrides(
+                Map.of("APP_CACHE_USER_SESSION_MAX_SIZE", ""));
+        String rawBlankSessionSize = blankSessionEnv.getProperty("app.cache.user-session.max-size");
+        assertThat(rawBlankSessionSize).isEmpty();
+    }
+
+    private static StandardEnvironment loadEnvironmentWithEnvOverrides(Map<String, Object> envOverrides) throws IOException {
+        StandardEnvironment environment = new StandardEnvironment();
+        environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+        environment.getPropertySources().addFirst(
+                new SystemEnvironmentPropertySource(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, envOverrides));
+
+        YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
+        List<PropertySource<?>> yamlSources = loader.load("application", new ClassPathResource("application.yml"));
+        for (PropertySource<?> source : yamlSources) {
+            environment.getPropertySources().addLast(source);
+        }
+        return environment;
     }
 
     private static int resolveDefaultInt(Object rawValue) {

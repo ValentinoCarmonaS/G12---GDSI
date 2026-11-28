@@ -7,6 +7,8 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.PostRemove;
 import jakarta.persistence.PostUpdate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -14,9 +16,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Bounded Caffeine cache for authenticated user session state (FR-005, D-05, D-06).
- * Holds up to 2000 users with a 5-minute write TTL, never caching Optional.empty(),
- * and evicts synchronously on mutations reinforced by a JPA entity listener.
+ * Bounded Caffeine cache for authenticated user session state (FR-005, D-05, D-06; Spec 029 FR-003).
+ * Holds up to 2000 users by default (configurable via app.cache.user-session.max-size) with a 5-minute
+ * write TTL, never caching Optional.empty(), and evicts synchronously on mutations reinforced by a JPA
+ * entity listener.
  */
 @Component
 public class UserSessionCache {
@@ -27,15 +30,48 @@ public class UserSessionCache {
     private static volatile UserSessionCache activeInstance;
 
     private final UserRepository userRepository;
+    private final long maxSize;
     private final Cache<UUID, User> cache;
 
     public UserSessionCache(UserRepository userRepository) {
+        this(userRepository, String.valueOf(MAX_SIZE));
+    }
+
+    @Autowired
+    public UserSessionCache(
+            UserRepository userRepository,
+            @Value("${app.cache.user-session.max-size:2000}") String maxSize) {
         this.userRepository = userRepository;
+        this.maxSize = resolveMaxSize(maxSize);
         this.cache = Caffeine.newBuilder()
-                .maximumSize(MAX_SIZE)
+                .maximumSize(this.maxSize)
                 .expireAfterWrite(Duration.ofMinutes(TTL_MINUTES))
                 .build();
         activeInstance = this;
+    }
+
+    private static long resolveMaxSize(String rawMaxSize) {
+        if (rawMaxSize == null || rawMaxSize.isBlank()) {
+            return MAX_SIZE;
+        }
+        try {
+            long parsed = Long.parseLong(rawMaxSize.trim());
+            return parsed > 0 ? parsed : MAX_SIZE;
+        } catch (NumberFormatException e) {
+            return MAX_SIZE;
+        }
+    }
+
+    public long getMaxSize() {
+        return maxSize;
+    }
+
+    public void cleanUp() {
+        cache.cleanUp();
+    }
+
+    public long estimatedSize() {
+        return cache.estimatedSize();
     }
 
     public Optional<User> getById(UUID userId) {
