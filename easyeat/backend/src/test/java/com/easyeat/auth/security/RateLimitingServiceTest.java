@@ -141,23 +141,28 @@ class RateLimitingServiceTest {
         internalCacheField.setAccessible(true);
         Object boundedLocalCache = internalCacheField.get(cache);
 
-        Object scheduler = findFieldInHierarchy(boundedLocalCache, "scheduler");
-        assertThat(scheduler)
+        Object pacer = invokeMethodInHierarchy(boundedLocalCache, "pacer");
+        assertThat(pacer)
+                .as("Caffeine cache '%s' debe tener Pacer activo con Scheduler.systemScheduler()", cacheFieldName)
+                .isNotNull();
+        Field schedulerField = pacer.getClass().getDeclaredField("scheduler");
+        schedulerField.setAccessible(true);
+        assertThat(schedulerField.get(pacer))
                 .as("Caffeine cache '%s' debe usar Scheduler.systemScheduler()", cacheFieldName)
                 .isEqualTo(Scheduler.systemScheduler());
     }
 
-    private static Object findFieldInHierarchy(Object instance, String fieldName) throws Exception {
+    private static Object invokeMethodInHierarchy(Object instance, String methodName) throws Exception {
         Class<?> current = instance.getClass();
         while (current != null) {
             try {
-                Field field = current.getDeclaredField(fieldName);
-                field.setAccessible(true);
-                return field.get(instance);
-            } catch (NoSuchFieldException ignored) {
+                java.lang.reflect.Method method = current.getDeclaredMethod(methodName);
+                method.setAccessible(true);
+                return method.invoke(instance);
+            } catch (NoSuchMethodException ignored) {
                 current = current.getSuperclass();
             }
         }
-        throw new NoSuchFieldException(fieldName);
+        throw new NoSuchMethodException(methodName);
     }
 }
