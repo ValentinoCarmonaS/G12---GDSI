@@ -294,18 +294,21 @@ class PasswordResetServiceTest {
         Object boundedLocalCache = internalCacheField.get(cache);
 
         Class<?> current = boundedLocalCache.getClass();
-        Object scheduler = null;
+        Object pacer = null;
         while (current != null) {
             try {
-                Field f = current.getDeclaredField("scheduler");
-                f.setAccessible(true);
-                scheduler = f.get(boundedLocalCache);
+                java.lang.reflect.Method m = current.getDeclaredMethod("pacer");
+                m.setAccessible(true);
+                pacer = m.invoke(boundedLocalCache);
                 break;
-            } catch (NoSuchFieldException ignored) {
+            } catch (NoSuchMethodException ignored) {
                 current = current.getSuperclass();
             }
         }
-        assertThat(scheduler)
+        assertThat(pacer).as("emailCooldownCache debe tener Pacer activo").isNotNull();
+        Field schedulerField = pacer.getClass().getDeclaredField("scheduler");
+        schedulerField.setAccessible(true);
+        assertThat(schedulerField.get(pacer))
                 .as("emailCooldownCache debe usar Scheduler.systemScheduler()")
                 .isEqualTo(Scheduler.systemScheduler());
     }

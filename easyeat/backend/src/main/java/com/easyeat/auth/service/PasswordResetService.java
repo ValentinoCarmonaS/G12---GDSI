@@ -14,6 +14,7 @@ import com.easyeat.auth.repository.UserRepository;
 import com.easyeat.auth.security.SecurityAuditLogger;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Scheduler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -50,6 +51,9 @@ public class PasswordResetService {
     private final SecurityAuditLogger securityAuditLogger;
     private final SecureRandom secureRandom = new SecureRandom();
 
+    public static final long DEFAULT_COOLDOWN_MAX_ENTRIES = 10_000L;
+
+    private final long cooldownMaxEntries;
     private final Cache<String, Instant> emailCooldownCache;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -61,7 +65,8 @@ public class PasswordResetService {
             Clock clock,
             SecurityAuditLogger securityAuditLogger,
             @Value("${app.security.password-reset.base-url:http://localhost:3000/reset-password}") String baseUrl,
-            @Value("${app.security.password-reset.token-validity-minutes:15}") long tokenValidityMinutes) {
+            @Value("${app.security.password-reset.token-validity-minutes:15}") long tokenValidityMinutes,
+            @Value("${app.security.password-reset.cooldown-max-entries:10000}") String cooldownMaxEntries) {
         this.userRepository = userRepository;
         this.tokenRepository = tokenRepository;
         this.emailService = emailService;
@@ -70,8 +75,11 @@ public class PasswordResetService {
         this.securityAuditLogger = securityAuditLogger;
         this.baseUrl = baseUrl;
         this.tokenValidityMinutes = tokenValidityMinutes;
+        this.cooldownMaxEntries = resolveCooldownMaxEntries(cooldownMaxEntries);
         this.emailCooldownCache = Caffeine.newBuilder()
+                .maximumSize(this.cooldownMaxEntries)
                 .expireAfterWrite(60, TimeUnit.SECONDS)
+                .scheduler(Scheduler.systemScheduler())
                 .build();
     }
 
@@ -80,8 +88,44 @@ public class PasswordResetService {
             PasswordResetTokenRepository tokenRepository,
             EmailService emailService,
             PasswordEncoder passwordEncoder,
+            Clock clock,
+            SecurityAuditLogger securityAuditLogger,
+            String baseUrl,
+            long tokenValidityMinutes) {
+        this(userRepository, tokenRepository, emailService, passwordEncoder, clock, securityAuditLogger, baseUrl, tokenValidityMinutes, String.valueOf(DEFAULT_COOLDOWN_MAX_ENTRIES));
+    }
+
+    public PasswordResetService(
+            UserRepository userRepository,
+            PasswordResetTokenRepository tokenRepository,
+            EmailService emailService,
+            PasswordEncoder passwordEncoder,
             Clock clock) {
-        this(userRepository, tokenRepository, emailService, passwordEncoder, clock, new SecurityAuditLogger(new com.fasterxml.jackson.databind.ObjectMapper()), "http://localhost:3000/reset-password", 15);
+        this(userRepository, tokenRepository, emailService, passwordEncoder, clock, new SecurityAuditLogger(new com.fasterxml.jackson.databind.ObjectMapper()), "http://localhost:3000/reset-password", 15, String.valueOf(DEFAULT_COOLDOWN_MAX_ENTRIES));
+    }
+
+    private static long resolveCooldownMaxEntries(String rawValue) {
+        if (rawValue == null || rawValue.isBlank()) {
+            return DEFAULT_COOLDOWN_MAX_ENTRIES;
+        }
+        try {
+            long parsed = Long.parseLong(rawValue.trim());
+            return parsed > 0 ? parsed : DEFAULT_COOLDOWN_MAX_ENTRIES;
+        } catch (NumberFormatException e) {
+            return DEFAULT_COOLDOWN_MAX_ENTRIES;
+        }
+    }
+
+    public long getCooldownMaxEntries() {
+        return cooldownMaxEntries;
+    }
+
+    public void cleanUpCooldownCache() {
+        emailCooldownCache.cleanUp();
+    }
+
+    public long estimatedCooldownSize() {
+        return emailCooldownCache.estimatedSize();
     }
 
     @Transactional
