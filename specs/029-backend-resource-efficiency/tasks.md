@@ -40,7 +40,7 @@ description: "Lista de tareas atómicas ordenadas por dependencia con enfoque TD
 **CRITICO**: Ninguna historia de usuario comienza hasta completar el checkpoint de esta fase.
 
 - [X] T003 Crear `easyeat/backend/src/test/java/com/easyeat/config/BackendResourceGovernanceConfigurationTest.java` verificando los invariantes compartidos heredados de `017` y `028` en `easyeat/backend/src/main/resources/application.yml` (`server.port=${PORT:8080}`, enteros literales `spring.datasource.hikari.*` `5`/`5`/`30000`/`5000`, `server.compression.*` GZIP `≥ 1024 B`, `management.endpoints.web.exposure.include=health` y `show-details=when-authorized`) (`FR-008`, `D-03`, `D-08`, `contracts/01 §4`, `contracts/04 §4`)
-- [ ] T004 Ejecutar verificación GREEN del checkpoint fundacional (`mvn test -Dtest=BackendResourceGovernanceConfigurationTest,NeonDataSourceConfigurationTest,NeonDataSourceConfigurationYamlTest,ActuatorHealthEndpointConfigurationYamlTest,BackendDockerignoreTest` en `easyeat/backend/`) (`FR-008`, `SC-006`)
+- [X] T004 Ejecutar verificación GREEN del checkpoint fundacional (`mvn test -Dtest=BackendResourceGovernanceConfigurationTest,NeonDataSourceConfigurationTest,NeonDataSourceConfigurationYamlTest,ActuatorHealthEndpointConfigurationYamlTest,BackendDockerignoreTest` en `easyeat/backend/`) (`FR-008`, `SC-006`)
 
 **Checkpoint**: Línea base verificada y red de seguridad sobre invariantes de `017`/`028` en verde; la implementación por historia de usuario puede comenzar.
 
