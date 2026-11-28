@@ -194,3 +194,17 @@ docker build -t easyeat-backend:029 easyeat/backend/
 | **SC-004** | Arranque en frío en `0,1` vCPU / `512 MB` + sondas + shutdown | Mejora `≥ 20 %` (`≥ 35 %` con AppCDS si pasa compuerta empírica), `liveness`/`readiness` consistentes, drenaje `100 %` y exit `0` en `< 20 s` |
 | **SC-005** | Higiene productiva + saturación de memoria y cola | `0` passwords temporales en logs; `≤ 10.000` entradas retenidas ante `50 000` orígenes; purga proactiva por TTL; cola `@Async` acotada |
 | **SC-006** | Integridad total y no regresión | `100 %` de `mvn verify` y `verify-backend-image.sh` en verde sin degradar Spec `028` |
+
+---
+
+## 5. Línea base empírica registrada (T002 — 28/11/2026)
+
+Medición ejecutada en el host local (Docker Engine `29.5.3`, Windows/Docker Desktop) sobre la imagen sin optimizar `easyeat-backend:029-baseline` construida desde `easyeat/backend/Dockerfile` (`-XX:MaxRAMPercentage=75.0`, fat JAR sin extraer), conectada a `postgres:16-alpine` bajo restricción estricta `--cpus=0.1 --memory=512m --memory-swap=512m`:
+
+| Métrica de línea base (`T002`) | Valor medido | Referencia / meta posterior (`SC-002`, `SC-004`, `SC-005`) |
+|---|---|---|
+| Tiempo *wall-clock* (`docker run` → `GET /actuator/health` `200 OK`) | `527.72 s` | Referencia *apples-to-apples* para compuerta `T028` (`≥ 20 %` mejora = `≤ 422.18 s`; `≥ 35 %` = `≤ 343.02 s`) |
+| Log Spring Boot (`Started EasyEatApplication`) | `489.963 s` (`process running for 515.389 s`) | Referencia histórica en Render Free: `205–226 s` |
+| Memoria residente en reposo post-arranque (`docker stats`) | `320.7 MiB / 512 MiB` (`62.63 %`) | Meta `SC-002`: `≤ 290 MB` (`≤ 57 %`) |
+| Advertencias `"Using generated security password"` en logs | `1` | Meta `SC-005`: `0` |
+| Estado del contenedor en reposo | `OOMKilled=false`, `RestartCount=0`, `Status=running` | — |
