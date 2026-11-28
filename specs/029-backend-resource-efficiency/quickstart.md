@@ -225,3 +225,17 @@ Verificaciones adicionales de `T028`:
 - **Sondas y superficie pública**: `GET /actuator/health` (`200`), `GET /actuator/health/liveness` (`200`), `GET /actuator/health/readiness` (`200`) y `GET /actuator/metrics` (`401`, no expuesto públicamente).
 - **Compatibilidad de overrides Tier 2**: la misma imagen arrancó en `13.71 s` como `PID 1` (`easyeat`) con `-XX:+UseG1GC -Xms256m -Xmx1024m -XX:TieredStopAtLevel=4` y `-Xshare:auto` sin fallar ni requerir reconstrucción.
 - **Decisión de compuerta (`FR-004` / `SC-004`)**: **SE CONSERVA AppCDS** (`/app/application.jsa` + `JVM_CDS_OPTS` con `-Xshare:auto`), al superar ampliamente el umbral (`-64.11 %` total vs `T002`, `-30.71 %` adicional sobre `extract` y reducción adicional de `37.6 MiB` en reposo hasta `238.4 MiB`, `46.55 %` de `512 MiB`).
+
+---
+
+## 7. Validación empírica de cierre integral (T045 — 28/11/2026)
+
+Validación ejecutada en el host local (Docker Engine `29.5.3`, Windows/Docker Desktop) sobre la imagen final `easyeat-backend:029` bajo restricción estricta `--memory=512m --memory-swap=512m --cpus=0.1` contra una instancia efímera limpia de `postgres:16-alpine` (sin scripts temporales versionados en el repositorio):
+
+| Criterio | Métrica medida (`T045`) | Umbral requerido | Estado |
+|---|---|---|---|
+| **SC-001** | `800 / 800` solicitudes `200 OK` (`20` ráfagas × `40` concurrentes, incluyendo descargas de fotografía de `5 MB` en `/api/v1/dishes/{id}/photo`) en `290.87 s`; `OOMKilled=false`, `RestartCount=0`, `Status=running` | `100 %` éxito, `0` OOM, `0` reinicios | APROBADO |
+| **SC-002** | Reposo: `236.1 MiB / 512 MiB` (`46.12 %`); pico bajo ráfaga: `345.0 MiB / 512 MiB` (`67.39 %`); margen libre: `167.0 MiB`; estabilización a `60 s` post-ráfaga: `314.0 MiB` (`61.33 %`) | Reposo `≤ 290 MB`, pico `≤ 430 MB`, margen `≥ 80 MB` | APROBADO |
+| **SC-003** | Misma imagen `easyeat-backend:029` verificada con variables vacías (`""` → fallback seguro `SerialGC`, `Xms64m`/`Xmx176m`, `TieredStopAtLevel=1`) y con perfil Tier 2 (`G1GC`, `Xms256m`/`Xmx1024m`, `MaxMetaspaceSize=192m`, `ReservedCodeCacheSize=128m`, `MaxDirectMemorySize=128m`, `Xss512k`, `TieredStopAtLevel=4`) corriendo como `PID 1` (`easyeat`) | `100 %` parametrizable sin reconstrucción | APROBADO |
+| **SC-004** | Arranque en frío *wall-clock*: `242.34 s` (`Started EasyEatApplication in 224.567 s`, **-54.08 %** vs línea base `T002` de `527.72 s`); sondas `health`/`liveness`/`readiness` `200 OK` y `/actuator/metrics` `401`; apagado `SIGTERM` (`docker stop --time=25`) en `1.46 s` con `Graceful shutdown complete` | Mejora `≥ 35 %` con AppCDS, sondas públicas sin métricas, apagado `< 20 s` | APROBADO |
+| **SC-005** | `0` advertencias `"Using generated security password"` en logs de arranque productivo (complementado por suite automatizada `T044`: `1900` tests en verde y cobertura JaCoCo aprobada) | `0` contraseñas temporales en logs | APROBADO |
