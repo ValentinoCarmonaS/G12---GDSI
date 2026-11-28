@@ -106,6 +106,24 @@ class BackendDockerfileContractTest {
                 .contains("unset");
 
         assertThat(content)
+                .withFailMessage("Dockerfile debe entrenar el archivo AppCDS /app/application.jsa sin conexión JDBC real y asignar propiedad a easyeat:easyeat (FR-004, T028)")
+                .contains("-XX:ArchiveClassesAtExit=/app/application.jsa")
+                .contains("-Dspring.context.exit=onRefresh")
+                .contains("--spring.flyway.enabled=false")
+                .contains("--spring.jpa.hibernate.ddl-auto=none")
+                .contains("--spring.datasource.hikari.initialization-fail-timeout=-1")
+                .contains("chown -R easyeat:easyeat /app");
+
+        assertThat(content)
+                .withFailMessage("Dockerfile debe exponer el puerto 8080 según Contrato 02")
+                .contains("EXPOSE 8080");
+
+        assertThat(content)
+                .withFailMessage("Dockerfile debe cargar AppCDS con -Xshare:auto (nunca -Xshare:on) para degradación limpia ante overrides Tier 2/3 (FR-004, T028)")
+                .contains("${JVM_CDS_OPTS:--Xshare:auto -XX:SharedArchiveFile=/app/application.jsa}")
+                .doesNotContain("-Xshare:on");
+
+        assertThat(content)
                 .withFailMessage("Dockerfile debe parametrizar las opciones JVM con expansión POSIX ${VAR:-default} resiliente a variables vacías")
                 .contains("-Xms${JVM_MIN_HEAP:-64m}")
                 .contains("-Xmx${JVM_MAX_HEAP:-176m}")
